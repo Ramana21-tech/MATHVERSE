@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MATHVERSE</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- Fixed sky layers: script.js drives these on scroll -->
+  <div class="sky" id="sky"></div>
+  <div class="stars" id="stars"></div>
+  <div class="sun" id="sun"></div>
+  <div class="hills hills-back"></div>
+  <div class="hills hills-front"></div>
+
+  <nav class="nav">
+    <span class="logo">MATHVERSE</span>
+    <a href="#labs">Games</a>
+    <a href="#play">Player</a>
+    <a href="#scores">Scores</a>
+    <span class="nav-player" id="nav-player"></span>
+  </nav>
+
+  <main>
+    <section class="panel" id="top">
+      <h1>MATHVERSE</h1>
+      <p>Math games that glow brighter the longer you play.</p>
+      <a class="btn" href="#labs">Scroll to begin</a>
+    </section>
+
+    <section class="panel" id="labs">
+      <h2>Pick a game</h2>
+      <div class="cards">
+        <article class="card">
+          <h3>Multiplication Lab</h3>
+          <p>60 seconds. Build streaks. Score big.</p>
+          <button class="btn" data-game="mult">Play</button>
+        </article>
+        <article class="card">
+          <h3>Number Hunter</h3>
+          <p>Find the secret number (1-100) in 7 guesses.</p>
+          <button class="btn" data-game="hunter">Play</button>
+        </article>
+      </div>
+    </section>
+
+    <section class="panel" id="play">
+      <h2>Guest or account?</h2>
+      <p id="player-status">Not signed in</p>
+      <div class="row">
+        <button class="btn" id="btn-guest">Play as guest</button>
+        <button class="btn ghost" id="btn-login">Log in / Register</button>
+      </div>
+      <form class="login-form" id="login-form" hidden>
+        <input id="login-name" type="text" minlength="2" maxlength="16" placeholder="Pick a player name" required>
+        <button class="btn">Save</button>
+      </form>
+      <p class="hint">Prototype: names and scores are saved in this browser only. The FastAPI backend replaces this in Phase 2.</p>
+    </section>
+
+    <section class="panel" id="scores">
+      <h2>Leaderboard</h2>
+      <div class="boards">
+        <div class="board"><h3>Multiplication Lab</h3><ol id="board-mult"></ol></div>
+        <div class="board"><h3>Number Hunter</h3><ol id="board-hunter"></ol></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Game modal -->
+  <div class="overlay" id="overlay" hidden>
+    <div class="modal">
+      <button class="close" id="close" aria-label="Close">&times;</button>
+      <div id="game-root"></div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>

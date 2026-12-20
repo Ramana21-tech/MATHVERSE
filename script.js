@@ -1,85 +1,284 @@
-// MATHVERSE v5 — unlimited whole-number multiplication + flashlight Number Hunter
-const $=(s,root=document)=>root.querySelector(s);
-const $$=(s,root=document)=>[...root.querySelectorAll(s)];
-const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
-let player=store.get("mv_player",null);
-const guestName=()=>"Explorer-"+(1000+Math.floor(Math.random()*9000));
-function renderPlayer(){$("#player-status").textContent=player?`Playing as ${player.name}${player.kind==="guest"?" · guest explorer":""}`:"Play as a guest or choose a name to begin your adventure.";$("#nav-player").textContent=player?player.name:"New explorer";}
-function setPlayer(name,kind){player={name,kind};store.set("mv_player",player);renderPlayer()}
-$("#btn-guest").onclick=()=>{setPlayer(guestName(),"guest");$("#login-form").hidden=true;toast("Welcome, number explorer! 🚀")};
-$("#btn-login").onclick=()=>{$("#login-form").hidden=false;$("#login-name").focus()};
-$("#login-form").onsubmit=e=>{e.preventDefault();const n=$("#login-name").value.trim();if(n.length<2)return;setPlayer(n,"user");e.target.hidden=true;toast(`Welcome, ${n}! ✨`)};
+window.addEventListener("error", (e) => {
+  const b = document.getElementById("build");
+  if (b) { b.className = "build err"; b.textContent = "JS error: " + e.message; }
+});
 
-const gameNames={mult:"Multiplication Playground",hunter:"Number Hunter"};
-function saveScore(key,score){const all=store.get("mv_scores",{mult:[],hunter:[]});all[key]??=[];all[key].push({name:player?.name||"Explorer",score,date:Date.now()});all[key].sort((a,b)=>b.score-a.score);all[key]=all[key].slice(0,10);store.set("mv_scores",all);renderBoard()}
-function escapeHTML(v){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-function renderBoard(){const all=store.get("mv_scores",{mult:[],hunter:[]});for(const k of Object.keys(gameNames)){const list=$("#board-"+k);list.innerHTML="";const rows=(all[k]||[]).slice(0,5);if(!rows.length){const li=document.createElement("li");li.className="empty";li.textContent="Your name could shine here. Play a game!";list.append(li)}rows.forEach((r,i)=>{const li=document.createElement("li");li.innerHTML=`<span>${["🥇","🥈","🥉","✦","✦"][i]} ${escapeHTML(r.name)}</span><b>${Number(r.score).toLocaleString()} pts</b>`;list.append(li)})}}
-const overlay=$("#overlay"),root=$("#game-root");let cleanup=null;
-function openGame(which){if(!player)setPlayer(guestName(),"guest");overlay.hidden=false;document.body.style.overflow="hidden";which==="mult"?multiplicationGame():hunterGame()}
-function closeGame(){if(cleanup){cleanup();cleanup=null}overlay.hidden=true;document.body.style.overflow="";renderBoard()}
-$("#close").onclick=closeGame;overlay.addEventListener("click",e=>{if(e.target===overlay)closeGame()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!overlay.hidden)closeGame()});
-$$("[data-game]").forEach(b=>b.addEventListener("click",()=>openGame(b.dataset.game)));
-function toast(message){const t=$("#toast");t.textContent=message;t.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove("show"),2100)}
-function showResult(title,description,score,replay,emoji="🎉"){if(cleanup){cleanup();cleanup=null}root.innerHTML=`<div class="result-view"><div class="result-emoji">${emoji}</div><span class="eyebrow">ADVENTURE COMPLETE</span><h2>${title}</h2><p>${description}</p><div class="result-points">${score.toLocaleString()} <small style="font-size:14px">pts</small></div><div class="result-actions"><button class="button button-primary" id="replay">Play again ↻</button><button class="button button-light" id="finish">Back to MATHVERSE</button></div></div>`;$("#replay").onclick=replay;$("#finish").onclick=closeGame}
+// MATHVERSE prototype: sunset scroll driver
+const root = document.documentElement;
 
-// BigInt helpers: accepts arbitrarily large non-negative whole numbers.
-function readBigInt(value,label){const s=String(value).trim();if(!/^\d+$/.test(s))throw new Error(`${label} must be a whole number (0 or greater).`);return BigInt(s)}
-function fmtBig(n){return n.toString()}
-function randBigInt(min,max){if(max<min)[min,max]=[max,min];const span=max-min+1n;if(span<=1n)return min;const bits=span.toString(2).length;let x;do{let s="";for(let i=0;i<bits;i+=32)s+=(Math.floor(Math.random()*0x100000000)).toString(16).padStart(8,"0");x=BigInt("0x"+s.slice(0,Math.ceil(bits/4)))}while(x>=span);return min+x}
+// Colour stops by scroll progress (0 = top of page, 1 = bottom)
+const STOPS = [
+  { p: 0.0,  top: "#4aa3df", bot: "#bfe6ff", sun: "#fff3b0" }, // day
+  { p: 0.35, top: "#3b6fb6", bot: "#f9d27d", sun: "#ffd15c" }, // golden hour
+  { p: 0.6,  top: "#5b2a86", bot: "#ff7a59", sun: "#ff6a3d" }, // sunset
+  { p: 0.8,  top: "#1d1b4b", bot: "#8a3b6b", sun: "#e04b3a" }, // dusk
+  { p: 1.0,  top: "#070b24", bot: "#1b1f4a", sun: "#b8302e" }, // night
+];
 
-// MULTIPLICATION PLAYGROUND
-function multiplicationGame(){
- let activeTab="explore",practiceTable=BigInt(7),question=0,score=0,streak=0,correct=0,total=10,locked=false,first=1n,second=1n,rangeMax=12n;
- root.innerHTML=`<div class="game-heading"><span class="eyebrow">🌈 THE LEARNING GARDEN</span><h2 id="game-title">Multiplication Playground</h2><p>There are no table limits here. Pick a number as big as you like!</p></div>
- <div class="game-nav"><button class="game-tab active" data-tab="explore">📚 Explore tables</button><button class="game-tab" data-tab="calculator">✖ Multiply numbers</button><button class="game-tab" data-tab="practice">⭐ Practice game</button></div><div id="mult-content"></div>`;
- $$("[data-tab]",root).forEach(b=>b.onclick=()=>{activeTab=b.dataset.tab;$$("[data-tab]",root).forEach(x=>x.classList.toggle("active",x===b));renderTab()});
- function renderTab(){if(activeTab==="explore")renderExplorer();if(activeTab==="calculator")renderCalculator();if(activeTab==="practice")renderPractice()}
- function renderExplorer(){
-  $("#mult-content").innerHTML=`<div class="subpanel"><h3>🔎 Build any multiplication table</h3><div class="field-grid"><div class="field-group"><label for="table-number">YOUR TABLE NUMBER</label><input class="field-input" id="table-number" inputmode="numeric" value="${practiceTable}"></div><div class="field-group"><label for="table-start">START MULTIPLIER</label><input class="field-input" id="table-start" inputmode="numeric" value="1"></div><div class="field-group"><label for="table-end">END MULTIPLIER</label><input class="field-input" id="table-end" inputmode="numeric" value="20"></div><div class="field-group"><label for="table-step">COUNT BY</label><input class="field-input" id="table-step" inputmode="numeric" value="1"></div></div><div class="action-row"><button class="button button-primary" id="make-table">Show my table ✨</button><button class="button button-light" id="clear-table">Clear</button></div><div class="table-note">Use any whole number — 7, 25, 100, 1,000 or a much bigger number. Set your own start, end and counting step. Large tables are displayed in small pages so they stay easy to explore.</div><div id="table-output" class="table-output"></div><div class="action-row" id="table-pages"></div></div><div class="learn-callout">💡 Remember: multiplication is repeated addition. For example, 4 × 3 means 4 + 4 + 4.</div>`;
-  let rows=[],page=0;
-  function showPage(){const start=page*24;$("#table-output").innerHTML=rows.slice(start,start+24).map(r=>`<div class="table-row">${r.a} × ${r.b} = <strong>${r.product}</strong></div>`).join("")||'<p class="table-note">Enter a table and press “Show my table”.</p>';$("#table-pages").innerHTML=rows.length>24?`<button class="small-button" id="prev-page" ${page===0?"disabled":""}>← Previous</button><span class="table-note">Page ${page+1} of ${Math.ceil(rows.length/24)}</span><button class="small-button" id="next-page" ${start+24>=rows.length?"disabled":""}>Next →</button>`:"";if($("#prev-page"))$("#prev-page").onclick=()=>{page--;showPage()};if($("#next-page"))$("#next-page").onclick=()=>{page++;showPage()}}
-  $("#make-table").onclick=()=>{try{const base=readBigInt($("#table-number").value,"Table number"),from=readBigInt($("#table-start").value,"Start multiplier"),to=readBigInt($("#table-end").value,"End multiplier"),step=readBigInt($("#table-step").value,"Count by");if(step===0n)throw Error("Count by must be greater than zero.");if(to<from)throw Error("End multiplier must be greater than or equal to the start.");const count=(to-from)/step+1n;if(count>100000n)throw Error("That range is too large to display at once. Choose a smaller range or increase the count-by step.");rows=[];for(let i=from;i<=to;i+=step)rows.push({a:fmtBig(base),b:fmtBig(i),product:fmtBig(base*i)});practiceTable=base;page=0;showPage()}catch(err){$("#table-output").innerHTML=`<p class="feedback bad">${escapeHTML(err.message)}</p>`}};
-  $("#clear-table").onclick=()=>{$("#table-output").innerHTML="";$("#table-pages").innerHTML=""};
-  $("#make-table").click();
- }
- function renderCalculator(){
-  $("#mult-content").innerHTML=`<div class="subpanel"><h3>🧮 Big number multiplication calculator</h3><div class="field-grid" style="grid-template-columns:1fr auto 1fr"><div class="field-group"><label for="calc-a">FIRST NUMBER</label><input class="field-input" id="calc-a" inputmode="numeric" placeholder="e.g. 125"></div><div style="align-self:end;padding:12px;font-size:24px;color:var(--purple);font-weight:900">×</div><div class="field-group"><label for="calc-b">SECOND NUMBER</label><input class="field-input" id="calc-b" inputmode="numeric" placeholder="e.g. 48"></div></div><div class="action-row"><button class="button button-primary" id="calculate">Calculate answer</button><button class="button button-light" id="calc-clear">Clear</button></div><div id="calc-result" class="calculator-result" aria-live="polite">Your answer will appear here.</div><p class="table-note">Whole numbers of any size are supported. Try multiplying 123456789 × 987654321.</p></div>`;
-  $("#calculate").onclick=()=>{try{const a=readBigInt($("#calc-a").value,"First number"),b=readBigInt($("#calc-b").value,"Second number");$("#calc-result").textContent=`${fmtBig(a)} × ${fmtBig(b)} = ${fmtBig(a*b)}`}catch(e){$("#calc-result").textContent=e.message}};
-  $("#calc-clear").onclick=()=>{$("#calc-a").value="";$("#calc-b").value="";$("#calc-result").textContent="Your answer will appear here."};
- }
- function renderPractice(){
-  $("#mult-content").innerHTML=`<div class="subpanel"><h3>⭐ Make your own practice challenge</h3><div class="field-grid"><div class="field-group"><label for="practice-table">TABLE NUMBER (ANY SIZE)</label><input class="field-input" id="practice-table" inputmode="numeric" value="${practiceTable}"></div><div class="field-group"><label for="practice-min">MIN MULTIPLIER</label><input class="field-input" id="practice-min" inputmode="numeric" value="1"></div><div class="field-group"><label for="practice-max">MAX MULTIPLIER</label><input class="field-input" id="practice-max" inputmode="numeric" value="12"></div><div class="field-group"><label for="practice-total">QUESTIONS</label><input class="field-input" id="practice-total" type="number" min="1" max="100" value="10"></div></div><div class="action-row"><button class="button button-primary" id="begin-practice">Start practising →</button></div></div><div id="practice-area"></div>`;
-  $("#begin-practice").onclick=()=>{try{practiceTable=readBigInt($("#practice-table").value,"Table number");const lo=readBigInt($("#practice-min").value,"Minimum multiplier"),hi=readBigInt($("#practice-max").value,"Maximum multiplier");total=Number($("#practice-total").value);if(hi<lo)throw Error("Maximum multiplier must be at least the minimum.");if(total<1||total>100||!Number.isInteger(total))throw Error("Choose between 1 and 100 questions.");rangeMax=hi;first=lo;second=hi;question=0;score=0;streak=0;correct=0;nextQuestion(lo,hi);renderQuestion(lo,hi)}catch(e){$("#practice-area").innerHTML=`<p class="feedback bad">${escapeHTML(e.message)}</p>`}};
- }
- function nextQuestion(lo,hi){first=practiceTable;second=randBigInt(lo,hi);locked=false}
- function renderQuestion(lo,hi){
-  $("#practice-area").innerHTML=`<div class="practice-stats"><span class="stat-chip">⭐ Points: <b id="p-score">0</b></span><span class="stat-chip">🔥 Streak: <b id="p-streak">0</b></span><span class="stat-chip">Question: <b id="p-count">1/${total}</b></span></div><div class="practice-card"><div class="progress-track"><span id="p-progress" style="width:0%"></span></div><div class="question-kicker">WHAT IS THE ANSWER?</div><div class="practice-question" id="p-question">${first} × ${second} = ?</div><form class="answer-form" id="p-form"><input class="field-input" id="p-answer" inputmode="numeric" placeholder="Your answer" required><button class="button button-primary">Check ✓</button></form><p class="feedback" id="p-feedback">Take your time. You can do it! 🌟</p></div>`;
-  $("#p-form").onsubmit=e=>{e.preventDefault();if(locked)return;let val;try{val=readBigInt($("#p-answer").value,"Your answer")}catch(err){$("#p-feedback").textContent=err.message;return}locked=true;const fb=$("#p-feedback");if(val===first*second){correct++;streak++;score+=10+Math.min(streak-1,5)*2;fb.textContent=["Brilliant! ⭐","You nailed it! 🎉","Super brain! 🚀","Amazing work! 🌈"][Math.floor(Math.random()*4)];fb.className="feedback"}else{streak=0;fb.textContent=`Good try! ${first} × ${second} = ${first*second}. Now you know! 💛`;fb.className="feedback bad"}$("#p-score").textContent=score;$("#p-streak").textContent=streak;$("#p-count").textContent=`${question+1}/${total}`;$("#p-progress").style.width=`${(question+1)/total*100}%`;$("#p-form button").disabled=true;setTimeout(()=>{if(question+1>=total){saveScore("mult",score);showResult("Multiplication superstar!",`You answered ${correct} of ${total} questions correctly. Keep growing your number power!`,score,multiplicationGame,"🏆")}else{question++;nextQuestion(lo,hi);$("#p-question").textContent=`${first} × ${second} = ?` ;$("#p-answer").value="";$("#p-feedback").textContent="Next question! You've got this. 🌟";$("#p-feedback").className="feedback";$("#p-form button").disabled=false;$("#p-count").textContent=`${question+1}/${total}`;$("#p-progress").style.width=`${question/total*100}%`;$("#p-answer").focus()}},850)};
- }
- renderTab();
+const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const lerp = (a, b, t) => a + (b - a) * t;
+const mix = (c1, c2, t) =>
+  "rgb(" + hexToRgb(c1).map((v, i) => Math.round(lerp(v, hexToRgb(c2)[i], t))).join(",") + ")";
+
+function paint(progress) {
+  let i = 0;
+  while (i < STOPS.length - 2 && progress > STOPS[i + 1].p) i++;
+  const a = STOPS[i], b = STOPS[i + 1];
+  const t = Math.min(1, Math.max(0, (progress - a.p) / (b.p - a.p)));
+
+  root.style.setProperty("--sky-top", mix(a.top, b.top, t));
+  root.style.setProperty("--sky-bot", mix(a.bot, b.bot, t));
+  root.style.setProperty("--sun-color", mix(a.sun, b.sun, t));
+
+  // Sun sinks from 18vh to 82vh (behind the hills)
+  root.style.setProperty("--sun-y", lerp(18, 82, progress) + "vh");
+
+  // Stars fade in during the last 35% of the scroll
+  root.style.setProperty("--stars", Math.min(1, Math.max(0, (progress - 0.65) / 0.3)));
 }
 
-// NUMBER HUNTER — pointer/touch-following flashlight cone
-function hunterGame(){
- let secret=1+Math.floor(Math.random()*100),tries=7,guesses=[],finished=false,beamMode="focused";
- root.innerHTML=`<div class="game-heading"><span class="eyebrow">🌙 THE MYSTERY ZONE</span><h2 id="game-title">Number Hunter</h2><p>Switch on your flashlight. The clues are hiding in the dark.</p></div>
- <div class="hunter-shell"><div class="hunter-top"><span>🔦 FLASHLIGHT: ON</span><span>ATTEMPTS LEFT: <b id="h-tries">7</b></span></div>
- <div class="hunter-stage" id="hunter-stage"><div class="hunter-stars"></div><div class="hidden-secret"><div class="secret-core" id="secret-core">?</div><div class="secret-caption" id="secret-caption">A secret is hiding here...</div></div><div class="darkness" id="darkness"></div></div>
- <div class="flash-controls"><button class="active" data-beam="focused">◎ Focused beam</button><button data-beam="wide">◉ Wide beam</button><button data-beam="scan">✧ Reveal clue</button></div>
- <p class="hunter-help" id="hunter-help">Move your mouse or finger across the scene to aim the flashlight. Then guess the hidden number from 1 to 100.</p>
- <form class="hunter-form" id="hunter-form"><input class="field-input" id="hunter-input" type="number" min="1" max="100" placeholder="1 – 100" required><button class="button button-primary">Submit guess →</button></form>
- <div class="hunter-feedback" id="hunter-feedback">Your mission: discover the hidden number.</div><div class="hunter-history" id="hunter-history">Your guesses will appear here.</div></div>`;
- const stage=$("#hunter-stage"),dark=$("#darkness"),core=$("#secret-core");
- function aim(e){const r=stage.getBoundingClientRect();const x=Math.max(0,Math.min(100,(e.clientX-r.left)/r.width*100)),y=Math.max(0,Math.min(100,(e.clientY-r.top)/r.height*100));stage.style.setProperty("--beam-x",x+"%");stage.style.setProperty("--beam-y",y+"%")}
- stage.addEventListener("pointermove",aim);
- stage.addEventListener("pointerdown",e=>{aim(e);stage.classList.add("reveal")});
- stage.addEventListener("pointerup",()=>stage.classList.remove("reveal"));
- $$("[data-beam]",root).forEach(btn=>btn.onclick=()=>{beamMode=btn.dataset.beam;$$("[data-beam]",root).forEach(x=>x.classList.toggle("active",x===btn));stage.style.setProperty("--beam-size",beamMode==="wide"?"185px":beamMode==="scan"?"150px":"115px");if(beamMode==="scan"){stage.classList.add("reveal");$("#hunter-help").textContent="Clue scan active! The secret scene is briefly illuminated. Try a guess and follow the warmer/colder clues."}else{$("#hunter-help").textContent=beamMode==="wide"?"Wide flashlight selected. Move around to light up a bigger area.":"Focused flashlight selected. Move carefully to search the dark.";stage.classList.remove("reveal")}});
- $("#hunter-form").onsubmit=e=>{e.preventDefault();if(finished)return;const input=$("#hunter-input"),g=Number(input.value);if(!Number.isInteger(g)||g<1||g>100){$("#hunter-feedback").textContent="Enter a whole number from 1 to 100.";return}if(guesses.includes(g)){$("#hunter-feedback").textContent="You already checked that number. Try another!";return}guesses.push(g);tries--;$("#h-tries").textContent=tries;$("#hunter-history").textContent="Guesses: "+guesses.join(" · ");input.value="";
-  if(g===secret){finished=true;stage.classList.add("reveal");core.textContent=secret;$("#secret-caption").textContent="SECRET NUMBER FOUND!";const points=100+tries*100;saveScore("hunter",points);setTimeout(()=>showResult("You found the secret!",`You solved the mystery in ${guesses.length} ${guesses.length===1?"guess":"guesses"}. Brilliant detective work!`,points,hunterGame,"🔦"),550);return}
-  const gap=Math.abs(secret-g),heat=gap<=5?"🔥 BURNING HOT!":gap<=15?"♨️ VERY WARM!":gap<=30?"🌤 GETTING WARMER!":"❄️ COLD TRAIL!";$("#hunter-feedback").textContent=(g<secret?"The secret number is HIGHER ↑  ":"The secret number is LOWER ↓  ")+heat;$("#secret-caption").textContent=gap<=10?"A strong signal is close by...":g<secret?"The clue points further up...":"The clue points further down...";core.textContent=g<secret?"↑":"↓";stage.classList.add("reveal");setTimeout(()=>stage.classList.remove("reveal"),600);
-  if(tries===0){finished=true;stage.classList.add("reveal");core.textContent=secret;$("#secret-caption").textContent="THE SECRET NUMBER WAS "+secret;setTimeout(()=>showResult("The mystery stays hidden...",`The secret number was ${secret}. Every hunt makes you a sharper detective.`,0,hunterGame,"🌌"),500)}
- };
- cleanup=()=>{stage.removeEventListener("pointermove",aim)};
+let ticking = false;
+function onScroll() {
+  if (ticking) return;
+  ticking = true;
+  requestAnimationFrame(() => {
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    paint(max > 0 ? window.scrollY / max : 0);
+    ticking = false;
+  });
 }
-renderPlayer();renderBoard();
+
+// Stars
+const starBox = document.getElementById("stars");
+for (let n = 0; n < 90; n++) {
+  const s = document.createElement("span");
+  s.className = "star";
+  s.style.left = Math.random() * 100 + "%";
+  s.style.top = Math.random() * 65 + "%";
+  s.style.animationDelay = Math.random() * 3 + "s";
+  starBox.appendChild(s);
+}
+
+// Reveal panels as they enter the viewport
+const io = new IntersectionObserver(
+  (entries) => entries.forEach((e) => e.isIntersecting && e.target.classList.add("visible")),
+  { threshold: 0.25 }
+);
+document.querySelectorAll(".panel").forEach((p) => io.observe(p));
+
+window.addEventListener("scroll", onScroll, { passive: true });
+window.addEventListener("resize", onScroll);
+paint(0);
+
+
+// ================= Players, scores, games =================
+const $ = (s) => document.querySelector(s);
+const mem = {}; // fallback when localStorage is blocked (privacy mode, some file:// setups)
+const store = {
+  get(k, d) {
+    if (k in mem) return mem[k];
+    try {
+      const v = JSON.parse(localStorage.getItem(k));
+      if (v !== null) { mem[k] = v; return v; }
+    } catch {}
+    return d;
+  },
+  set(k, v) {
+    mem[k] = v;
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch {}
+  },
+};
+
+let player = store.get("mv_player", null);
+
+function renderPlayer() {
+  $("#player-status").textContent = player
+    ? "Playing as " + player.name + (player.kind === "guest" ? " (guest)" : "")
+    : "Not signed in";
+  $("#nav-player").textContent = player ? player.name : "";
+}
+function setPlayer(name, kind) {
+  player = { name, kind };
+  store.set("mv_player", player);
+  renderPlayer();
+}
+const guestName = () => "Guest-" + (1000 + Math.floor(Math.random() * 9000));
+
+$("#btn-guest").addEventListener("click", () => {
+  setPlayer(guestName(), "guest");
+  $("#login-form").hidden = true;
+});
+$("#btn-login").addEventListener("click", () => {
+  $("#login-form").hidden = false;
+  $("#login-name").focus();
+});
+$("#login-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("#login-name").value.trim();
+  if (name.length < 2) return;
+  setPlayer(name, "user");
+  e.target.hidden = true;
+});
+
+// ---- Scores ----
+const GAMES = { mult: "Multiplication Lab", hunter: "Number Hunter" };
+
+function saveScore(key, score) {
+  const all = store.get("mv_scores", { mult: [], hunter: [] });
+  all[key].push({ name: player.name, score, date: Date.now() });
+  all[key].sort((a, b) => b.score - a.score);
+  all[key] = all[key].slice(0, 10);
+  store.set("mv_scores", all);
+  renderBoard();
+}
+
+function renderBoard() {
+  const all = store.get("mv_scores", { mult: [], hunter: [] });
+  for (const key of Object.keys(GAMES)) {
+    const ol = $("#board-" + key);
+    ol.innerHTML = "";
+    const rows = (all[key] || []).slice(0, 5);
+    if (!rows.length) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "No scores yet. Be the first!";
+      ol.appendChild(li);
+    }
+    rows.forEach((r) => {
+      const li = document.createElement("li");
+      const n = document.createElement("span");
+      const s = document.createElement("b");
+      n.textContent = r.name;
+      s.textContent = r.score;
+      li.append(n, s);
+      ol.appendChild(li);
+    });
+  }
+}
+
+// ---- Modal ----
+const overlay = $("#overlay");
+const gameRoot = $("#game-root");
+let cleanup = null;
+
+function openGame(startFn) {
+  if (!player) setPlayer(guestName(), "guest");
+  overlay.hidden = false;
+  document.body.style.overflow = "hidden";
+  startFn();
+}
+function closeGame() {
+  if (cleanup) { cleanup(); cleanup = null; }
+  overlay.hidden = true;
+  document.body.style.overflow = "";
+  renderBoard();
+}
+$("#close").addEventListener("click", closeGame);
+overlay.addEventListener("click", (e) => { if (e.target === overlay) closeGame(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !overlay.hidden) closeGame(); });
+
+function showResult(title, line, score, again) {
+  gameRoot.innerHTML =
+    '<h2>' + title + '</h2><p class="big">' + score + '</p><p>' + line + '</p>' +
+    '<div class="row"><button class="btn" id="again">Play again</button>' +
+    '<button class="btn ghost" id="done">Close</button></div>';
+  $("#again").addEventListener("click", again);
+  $("#done").addEventListener("click", closeGame);
+}
+
+// ---- Multiplication Lab: 60s, streak bonus ----
+function multiplicationGame() {
+  let score = 0, streak = 0, time = 60, a = 0, b = 0;
+  gameRoot.innerHTML =
+    '<h2>Multiplication Lab</h2>' +
+    '<div class="hud"><span>Time <b id="m-time">60</b>s</span><span>Score <b id="m-score">0</b></span><span>Streak <b id="m-streak">0</b></span></div>' +
+    '<p class="q" id="m-q"></p>' +
+    '<form id="m-form"><input id="m-in" type="number" inputmode="numeric" autocomplete="off" required><button class="btn">Go</button></form>' +
+    '<p class="fb" id="m-fb"></p>';
+
+  const roll = () => 2 + Math.floor(Math.random() * 11);
+  const next = () => {
+    a = roll(); b = roll();
+    $("#m-q").textContent = a + " \u00d7 " + b + " = ?";
+    $("#m-in").value = "";
+    $("#m-in").focus();
+  };
+  const hud = () => {
+    $("#m-time").textContent = time;
+    $("#m-score").textContent = score;
+    $("#m-streak").textContent = streak;
+  };
+  const end = () => {
+    clearInterval(timer);
+    cleanup = null;
+    saveScore("mult", score);
+    showResult("Time's up!", "Score saved for " + player.name + ".", score, multiplicationGame);
+  };
+
+  const timer = setInterval(() => { time--; hud(); if (time <= 0) end(); }, 1000);
+  cleanup = () => clearInterval(timer);
+
+  $("#m-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = Number($("#m-in").value);
+    if (v === a * b) {
+      streak++;
+      score += 10 + Math.min(streak - 1, 10) * 2;
+      $("#m-fb").textContent = "Correct!";
+    } else {
+      streak = 0;
+      $("#m-fb").textContent = "Nope: " + a + " \u00d7 " + b + " = " + a * b;
+    }
+    hud();
+    next();
+  });
+  next();
+}
+
+// ---- Number Hunter: 1-100, 7 tries ----
+function hunterGame() {
+  const secret = 1 + Math.floor(Math.random() * 100);
+  let left = 7;
+  const tried = [];
+  gameRoot.innerHTML =
+    '<h2>Number Hunter</h2>' +
+    '<p>I\'m thinking of a number from 1 to 100.</p>' +
+    '<div class="hud"><span>Tries left <b id="h-left">7</b></span></div>' +
+    '<form id="h-form"><input id="h-in" type="number" min="1" max="100" inputmode="numeric" autocomplete="off" required><button class="btn">Guess</button></form>' +
+    '<p class="fb" id="h-fb"></p><p id="h-hist"></p>';
+  $("#h-in").focus();
+
+  $("#h-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const g = Number($("#h-in").value);
+    if (!Number.isInteger(g) || g < 1 || g > 100) { $("#h-fb").textContent = "Enter 1 to 100."; return; }
+    left--;
+    tried.push(g);
+    if (g === secret) {
+      const score = (left + 1) * 100;
+      saveScore("hunter", score);
+      showResult("You got it!", "The number was " + secret + ". Score saved for " + player.name + ".", score, hunterGame);
+      return;
+    }
+    if (left === 0) {
+      showResult("Out of tries", "The number was " + secret + ".", 0, hunterGame);
+      return;
+    }
+    $("#h-left").textContent = left;
+    $("#h-fb").textContent = g < secret ? "Higher \u2191" : "Lower \u2193";
+    $("#h-hist").textContent = "Tried: " + tried.join(", ");
+    $("#h-in").value = "";
+    $("#h-in").focus();
+  });
+}
+
+document.querySelectorAll("[data-game]").forEach((btn) =>
+  btn.addEventListener("click", () =>
+    openGame(btn.dataset.game === "mult" ? multiplicationGame : hunterGame)
+  )
+);
+
+renderPlayer();
+renderBoard();
+
+document.getElementById("build").textContent = "MATHVERSE v4 - scripts loaded";
